@@ -1,0 +1,53 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
+<script src="../src/core.js"></script>
+<script src="../src/kit.js"></script>
+<script src="../src/world.js"></script>
+<script>
+(function(){
+  const MG = window.MG, THREE = MG.THREE;
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(1);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x04060a);
+  const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 3000);
+  camera.position.set(40, 20, 60); camera.lookAt(0, 4, 0);
+  MG.kit.init(renderer, scene);
+  const sun = new THREE.DirectionalLight(0xfff2df, 3.2); sun.position.copy(MG.CONFIG.sunDir).multiplyScalar(150); sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.left=-80; sun.shadow.camera.right=80; sun.shadow.camera.top=80; sun.shadow.camera.bottom=-80; sun.shadow.camera.far=400; sun.shadow.bias=-0.0005;
+  scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0x5f83b8, 0x1a2230, 0.25));
+  // terrain mesh
+  const N=220, S=600; const geo = new THREE.PlaneGeometry(S,S,N,N); geo.rotateX(-Math.PI/2);
+  const pos = geo.attributes.position;
+  for (let i=0;i<pos.count;i++){ pos.setY(i, MG.world.heightAt(pos.getX(i), pos.getZ(i))); }
+  geo.computeVertexNormals();
+  const terrain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0x9a948a, roughness:0.97, metalness:0.02, map: MG.kit.tex.rock}));
+  terrain.receiveShadow = true; terrain.castShadow = true; scene.add(terrain);
+  // pad disc
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(46, 64), new THREE.MeshStandardMaterial({color:0x555a5e, roughness:0.9}));
+  pad.rotation.x=-Math.PI/2; pad.position.y=6.02; pad.receiveShadow=true; scene.add(pad);
+  // kit showcase
+  const group = new THREE.Group(); group.position.set(0,6,0); scene.add(group);
+  const b = MG.kit.bevelBox(4,2.4,3,0.18, MG.kit.mats.ceramic); b.position.set(-8,1.4,0); group.add(b);
+  const w = MG.kit.wheel(0.85,0.6); w.position.set(-2,1,0); group.add(w);
+  const d = MG.kit.dish(2.4); d.position.set(4,2.4,0); d.rotation.z=0.5; group.add(d);
+  const be = MG.kit.beacon(0x7cf7e6, 1.6,{light:true,lightIntensity:8,lightDistance:20}); be.position.set(9,1.5,0); group.add(be);
+  const sp = MG.kit.solarPanel(3,1.6); sp.position.set(-4,0.9,-5); sp.rotation.x=-0.45; group.add(sp);
+  const h = MG.kit.hatch(0.9); h.position.set(0,1.2,2); group.add(h);
+  const gb = MG.kit.greeble(2,1.2,4); gb.position.set(-8,1.4,1.52); group.add(gb);
+  const fl = MG.kit.floodlight(0xcfe4ff, 8, 3); fl.position.set(8,7,-4); group.add(fl);
+  const tp = MG.kit.textPlane('SELENE-Δ', {height:0.6, color:'#e8f4f0'}); tp.position.set(-8,2.8,1.53); group.add(tp);
+  const ant = MG.kit.antenna(3); ant.position.set(12,0,-3); group.add(ant);
+  const cr = MG.kit.crate(1.4,1.1,1.1); cr.position.set(6,0.55,3); group.add(cr);
+  const cal = MG.kit.cable([new THREE.Vector3(-6,0,-2), new THREE.Vector3(-6,1.2,-2), new THREE.Vector3(-3,1.2,-2)], 0.04); group.add(cal);
+  const beacons = MG.kit.beacon(0xff6a2b, 1.2, {light:true}); beacons.position.set(9,1.5,3); group.add(beacons);
+  function loop(t){ t*=0.001; be.userData.update(t); beacons.userData.update(t); ant.userData.tip.userData.update && ant.userData.tip.userData.update(t); renderer.render(scene,camera); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+  window.MG_TEST = {ok:true, h0: MG.world.heightAt(0,0), h1: MG.world.heightAt(50,50), h2: MG.world.heightAt(-214,56)};
+})();
+</script></body></html>

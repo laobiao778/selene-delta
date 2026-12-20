@@ -1,0 +1,227 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../src/base.css">
+<link rel="stylesheet" href="../src/hud.css">
+<link rel="stylesheet" href="../src/overlays.css">
+<style>
+  #hud, #overlays { position: absolute; inset: 0; }
+  #hud { pointer-events: none; z-index: 20; }
+  #overlays { pointer-events: none; z-index: 40; }
+  #ui-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+</head><body>
+<div id="app">
+  <canvas id="ui-stage"></canvas>
+  <div id="hud"></div>
+  <div id="overlays"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
+<script src="../src/core.js"></script>
+<script src="../src/kit.js"></script>
+<script src="../src/world.js"></script>
+<script src="../src/data.js"></script>
+<script src="../src/hud.js" onerror="console.warn('hud.js missing')"></script>
+<script src="../src/overlays.js" onerror="console.warn('overlays.js missing')"></script>
+<script>
+/*
+ * UI stage: a faux lunar backdrop + live HUD + overlay browser, for iterating on
+ * hud.js / overlays.js without the 3D game. Query params:
+ *   ?overlay=intro|map|archive|settings|gallery|photo|finale|none
+ *   ?touch=1  ?w=1440 (forces canvas width)
+ * Exposes window.__ui for probe evals.
+ */
+(function () {
+  const MG = window.MG;
+  const qp = new URLSearchParams(location.search);
+  const canvas = document.getElementById('ui-stage');
+  const W = Number(qp.get('w') || innerWidth), H = Number(qp.get('h') || innerHeight);
+  canvas.width = W * Math.min(devicePixelRatio, 2);
+  canvas.height = H * Math.min(devicePixelRatio, 2);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const g = canvas.getContext('2d');
+  const dpr = canvas.width / W;
+
+  // Faux lunar scene: black sky, stars, Earth, horizon, outpost silhouettes, rover.
+  (function drawScene() {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sky = g.createLinearGradient(0, 0, 0, H * 0.62);
+    sky.addColorStop(0, '#02030a'); sky.addColorStop(0.6, '#050912'); sky.addColorStop(1, '#0a1018');
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    const rnd = MG.U.rng(4);
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * W, y = rnd() * H * 0.6, r = rnd() * 1.3 + 0.2;
+      g.fillStyle = `rgba(220,235,255,${0.25 + rnd() * 0.7})`;
+      g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill();
+    }
+    // milky way band
+    const band = g.createLinearGradient(W * 0.1, H * 0.05, W * 0.9, H * 0.5);
+    band.addColorStop(0, 'rgba(120,150,200,0)'); band.addColorStop(0.5, 'rgba(130,160,210,0.08)'); band.addColorStop(1, 'rgba(120,150,200,0)');
+    g.fillStyle = band; g.fillRect(0, 0, W, H * 0.62);
+    // Earth
+    const ex = W * 0.76, ey = H * 0.22, er = Math.min(W, H) * 0.055;
+    const eg = g.createRadialGradient(ex - er * 0.4, ey - er * 0.4, er * 0.1, ex, ey, er);
+    eg.addColorStop(0, '#bfe2ff'); eg.addColorStop(0.55, '#5f9fd8'); eg.addColorStop(0.8, '#2c5c92'); eg.addColorStop(1, '#0d2440');
+    g.fillStyle = eg; g.beginPath(); g.arc(ex, ey, er, 0, 6.283); g.fill();
+    g.strokeStyle = 'rgba(150,200,255,0.35)'; g.lineWidth = 2; g.stroke();
+    // horizon + ground
+    const hz = H * 0.62;
+    const ground = g.createLinearGradient(0, hz, 0, H);
+    ground.addColorStop(0, '#6f6a61'); ground.addColorStop(0.25, '#57534c'); ground.addColorStop(1, '#2c2a27');
+    g.fillStyle = ground;
+    g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) {
+      const y = hz + Math.sin(x * 0.004) * 8 + Math.sin(x * 0.013) * 3 - Math.max(0, (x - W * 0.1)) * 0.008;
+      g.lineTo(x, y);
+    }
+    g.lineTo(W, H); g.closePath(); g.fill();
+    // outpost domes (silhouettes with lit windows)
+    function dome(x, y, r, lit) {
+      g.fillStyle = '#3b3a36';
+      g.beginPath(); g.arc(x, y, r, Math.PI, 0); g.fill();
+      g.fillRect(x - r, y, r * 2, r * 0.25);
+      g.fillStyle = lit ? 'rgba(255,201,138,0.75)' : 'rgba(124,247,230,0.5)';
+      for (let i = -1; i <= 1; i++) g.fillRect(x + i * r * 0.42 - 4, y - r * 0.45, 8, 5);
+    }
+    dome(W * 0.3, hz + 12, 46, true);
+    dome(W * 0.42, hz + 6, 28, false);
+    dome(W * 0.2, hz + 4, 34, true);
+    // mast
+    g.strokeStyle = '#2b2b28'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(W * 0.52, hz + 2); g.lineTo(W * 0.52, hz - 120); g.stroke();
+    g.beginPath(); g.arc(W * 0.52, hz - 122, 12, 0, 6.283); g.stroke();
+    // rover silhouette foreground
+    g.fillStyle = '#22221f';
+    g.fillRect(W * 0.6, H * 0.78, 90, 34);
+    for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(W * 0.6 + 12 + i * 26, H * 0.82, 10, 0, 6.283); g.fill(); }
+    // vignette
+    const v = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)');
+    g.fillStyle = v; g.fillRect(0, 0, W, H);
+  })();
+
+  // Build minimap so the radar has real terrain.
+  MG.world.buildMinimap();
+  MG.state.q = 'high';
+
+  // Fake scannables for marker rendering.
+  const L = MG.CONFIG.layout;
+  const pts = [
+    { id: 'hub', label: '中央枢纽', category: 'station', x: 0, z: 0 },
+    { id: 'hab', label: '居住舱', category: 'station', x: -19, z: 6 },
+    { id: 'lab', label: '月壤实验室', category: 'station', x: 17, z: 9 },
+    { id: 'greenhouse', label: '温室', category: 'station', x: 26, z: -7 },
+    { id: 'airlock', label: '气闸', category: 'station', x: 0, z: 17 },
+    { id: 'solar', label: '太阳能阵列', category: 'station', x: -33, z: -4 },
+    { id: 'dish', label: '深空天线', category: 'station', x: 24, z: -23 },
+    { id: 'landing', label: '降落场', category: 'station', x: -13, z: -30 },
+    { id: 'cargo', label: '货运场', category: 'station', x: 30, z: 24 },
+    { id: 'archive', label: '档案终端', category: 'station', x: 7.5, z: 6.5 },
+    { id: 'relay-a', label: '中继 A', category: 'relay', x: -152, z: -118 },
+    { id: 'relay-b', label: '中继 B', category: 'relay', x: 188, z: -72 },
+    { id: 'relay-c', label: '中继 C', category: 'relay', x: 56, z: 208 },
+    { id: 'obelisk', label: '无名方碑', category: 'obelisk', x: -214, z: 56 },
+    { id: 'wreck', label: '废弃探测车', category: 'landmark', x: -72, z: -168 }
+  ];
+  const scannables = pts.map((p) => Object.assign({
+    position: new THREE.Vector3(p.x, MG.world.heightAt(p.x, p.z), p.z),
+    radius: p.id === 'obelisk' ? 26 : 12, focusY: 2, kind: '扫描对象'
+  }, p));
+
+  const ctx = {
+    THREE: MG.THREE, scene: null, camera: null, renderer: null,
+    world: MG.world, sunDir: MG.CONFIG.sunDir, earthDir: MG.CONFIG.earthDir,
+    sunLight: null, group: null, rovers: null,
+    scannables, terminals: [],
+    audio: { ui() {}, scanStart() {}, scanDone() {}, pickup() {} },
+    rover: null
+  };
+
+  const state = MG.state;
+  state.discovered = new Set(['hub', 'hab', 'lab', 'dish']);
+  state.shards = new Set(['shard-1', 'shard-2', 'shard-3', 'shard-4']);
+  state.relays = new Set(['relay-a']);
+  MG.explore.mark(0, 0, 90);
+  MG.explore.mark(60, 40, 50);
+  MG.explore.mark(-60, -30, 40);
+  MG.explore.mark(-160, -120, 40);
+  MG.explore.mark(-214, 56, 50);
+  let odo = 1284.6;
+
+  let hud = null, overlays = null;
+  try { if (MG.systems.hud && MG.systems.hud.create) hud = MG.systems.hud.create(ctx); } catch (e) { console.error('hud create', e); }
+  try { if (MG.systems.overlays && MG.systems.overlays.create) overlays = MG.systems.overlays.create(ctx); } catch (e) { console.error('overlays create', e); }
+  ctx.hud = hud; ctx.overlays = overlays;
+  window.__ui = { hud, overlays, MG, ctx };
+  if (hud && qp.get('touch') === '1') hud.showTouch(true);
+
+  let t = 0, last = performance.now();
+  const entities = pts.map((p) => ({ x: p.x, z: p.z, kind: p.category, label: p.label }));
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+    odo += dt * 6.2;
+    const heading = 0.9 + Math.sin(t * 0.3) * 0.5;
+    MG.state.roverPos = { x: 4 + Math.sin(t * 0.22) * 3, y: 6, z: 30 + Math.cos(t * 0.22) * 3, heading };
+    try {
+      if (hud) {
+        hud.update(dt, t);
+        hud.setTelemetry({
+          speed: 8.4 + Math.sin(t * 0.7) * 2.6, heading, battery: 0.72, odometer: odo,
+          throttle: 0.6, boost: 0.64, pitch: Math.sin(t * 0.8) * 0.06, roll: Math.sin(t * 0.5) * 0.04,
+          wheels: [0.7, 0.5, 0.8, 0.62], gear: 'D'
+        });
+        hud.setCompass(heading);
+        hud.setRadar({
+          rover: { x: MG.state.roverPos.x, z: MG.state.roverPos.z, heading },
+          waypoint: { x: -214, z: 56, label: '无名方碑' },
+          entities, range: 320
+        });
+        hud.setDiscovery({ pct: MG.explore.pct(), scans: state.discovered.size, scansTotal: 15, shards: state.shards.size, shardsTotal: 12 });
+        hud.setRelayProgress(state.relays.size, 3);
+        hud.setSignal(0.82 + Math.sin(t * 1.3) * 0.06);
+        hud.setTargets(scannables.map((s) => ({ position: s.position, label: s.label, id: s.id, discovered: state.discovered.has(s.id), category: s.category })));
+        const near = scannables[t % 3 | 0];
+        hud.setPrompt(t % 6 < 3 ? '按下 E 扫描 ' + near.label : null, 'E');
+        if (t % 9 < 4.5) {
+          hud.setScan({ active: true, progress: (t % 4.5) / 4.5, label: near.label, target: near });
+        } else hud.setScan({ active: false });
+      }
+    } catch (e) { if (!window.__uierr) { window.__uierr = String(e); console.error(e); } }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // Overlay switching + demo toasts.
+  const want = qp.get('overlay');
+  setTimeout(() => {
+    if (!overlays) return;
+    try {
+      if (want === 'intro') overlays.showIntro();
+      else if (want === 'map') overlays.openMap();
+      else if (want === 'archive') overlays.openArchive();
+      else if (want === 'settings') overlays.openSettings();
+      else if (want === 'gallery') { MG.addPhoto(makePhoto(), { place: '静海 · 前哨站', time: '2087.062', filter: '原始' }); overlays.openGallery(); }
+      else if (want === 'photo') overlays.setPhotoMode(true);
+      else if (want === 'finale') overlays.showFinale(MG.data.finale, { onEnd() {} });
+      if (hud) {
+        hud.toast('扫描完成', '中央枢纽 · 结构档案已归档', 'scan');
+        setTimeout(() => hud.toast('数据棱镜', '已采集 · 10 / 12', 'shard'), 900);
+        setTimeout(() => hud.banner('静海 · 东侧', '太阳能阵列', 'SOLAR ARRAY · 距站 34 m', 4200), 1600);
+        setTimeout(() => hud.subtitle('萤-3', '这里的信号很奇怪，像是有人在月壳下面敲了一下。', 6000), 2400);
+      }
+    } catch (e) { console.error('overlay demo', e); }
+  }, 500);
+
+  function makePhoto() {
+    const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+    const q = c.getContext('2d');
+    const grd = q.createLinearGradient(0, 0, 0, 360); grd.addColorStop(0, '#04060c'); grd.addColorStop(1, '#20242a');
+    q.fillStyle = grd; q.fillRect(0, 0, 640, 360);
+    q.fillStyle = '#7a746a'; q.beginPath(); q.moveTo(0, 360); q.lineTo(0, 240); q.quadraticCurveTo(320, 200, 640, 250); q.lineTo(640, 360); q.fill();
+    q.fillStyle = '#d8d4c8'; q.fillRect(300, 190, 60, 42);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+  window.__shotBackdrop = makePhoto;
+})();
+</script>
+</body></html>

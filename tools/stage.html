@@ -1,0 +1,175 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;height:100%;background:#04060a;overflow:hidden;font-family:system-ui}
+  #app{position:fixed;inset:0}
+  canvas{display:block;width:100%;height:100%}
+  #note{position:fixed;left:16px;bottom:14px;color:#7cf7e6;font:600 11px/1.5 ui-monospace,monospace;
+    letter-spacing:.12em;text-transform:uppercase;opacity:.7;z-index:9;pointer-events:none}
+</style></head><body>
+<div id="app"><canvas id="gl"></canvas></div>
+<div id="note">SELENE-Δ module stage</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
+<script src="../src/core.js"></script>
+<script src="../src/kit.js"></script>
+<script src="../src/world.js"></script>
+<script src="../src/data.js"></script>
+<script src="../src/post.js"></script>
+<script>
+/*
+ * Module stage: loads a module file (?m=terrain.js), builds it, and provides a free
+ * orbit/zoom camera plus debug info so a screenshot shows the actual asset quality.
+ * URL params:
+ *   m=terrain.js|sky.js|station.js|landmarks.js|tech.js|rover.js|drone.js
+ *   cam=x,y,z,tx,ty,tz  (default preset per module)
+ *   t=seconds (freeze auto-time), pad=0/1 pad visibility, hide=1 hide other modules
+ */
+(function () {
+  const MG = window.MG, THREE = MG.THREE;
+  const qp = new URLSearchParams(location.search);
+  const mod = qp.get('m') || 'terrain.js';
+  const MODNAMES = { 'rover.js':'rover','drone.js':'drone','terrain.js':'terrain','sky.js':'sky','station.js':'station','landmarks.js':'landmarks','tech.js':'tech' };
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  MG.renderer = renderer;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(new THREE.Color(MG.CONFIG.fog.color), MG.CONFIG.fog.density);
+  const camera = new THREE.PerspectiveCamera(56, innerWidth/innerHeight, 0.15, 4000);
+
+  MG.kit.init(renderer, scene);
+
+  // Lights: hard warm sun + cool fill, matching main.js
+  const sun = new THREE.DirectionalLight(0xfff2df, 4.6);
+  sun.position.copy(MG.CONFIG.sunDir).multiplyScalar(160);
+  sun.castShadow = true;
+  const sm = MG.state.q === 'high' ? 2048 : 1024;
+  sun.shadow.mapSize.set(sm, sm);
+  sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
+  sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 420;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+  scene.add(sun); scene.add(sun.target);
+  const fill = new THREE.DirectionalLight(0x6f8fcb, 0.5);
+  fill.position.copy(MG.CONFIG.earthDir).multiplyScalar(80);
+  scene.add(fill);
+  scene.add(new THREE.HemisphereLight(0x5a6f96, 0x1a1d22, 0.22));
+  MG.sunLight = sun;
+
+  // Full terrain for ground truth
+  let terrain = null;
+  (function buildGround() {
+    const N = 200, S = 620;
+    const geo = new THREE.PlaneGeometry(S, S, N, N); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, MG.world.heightAt(pos.getX(i), pos.getZ(i)));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.98, metalness: 0.02, map: MG.kit.tex.rock, envMap: MG.kit.envMap, envMapIntensity: 0.25 });
+    terrain = new THREE.Mesh(geo, mat); terrain.receiveShadow = true;
+    scene.add(terrain);
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(46, 72), new THREE.MeshStandardMaterial({ color: 0x5b6064, roughness: 0.88, metalness: 0.12, envMap: MG.kit.envMap, envMapIntensity: 0.3 }));
+    pad.rotation.x = -Math.PI / 2; pad.position.y = 6.03; pad.receiveShadow = true; scene.add(pad);
+  })();
+
+  MG.post.init(renderer, scene, camera);
+  MG.post.setExposure(1.22);
+
+  // Context for module create()
+  const ctx = {
+    THREE, scene, camera, renderer, world: MG.world, sunLight: sun, sunDir: MG.CONFIG.sunDir, earthDir: MG.CONFIG.earthDir,
+    scannables: [], terminals: [], group: new THREE.Group(), audio: null, hud: null, overlays: null,
+    rover: { position: new THREE.Vector3(2, MG.world.heightAt(2, 35.5), 35.5), heading: Math.PI, speed: 0, api: {} }
+  };
+  scene.add(ctx.group);
+
+  // Load module script dynamically, then create it.
+  const script = document.createElement('script');
+  script.src = '../src/' + mod;
+  script.onload = () => {
+    const name = MODNAMES[mod] || mod.replace('.js','');
+    const sys = MG.systems[name];
+    let inst = null;
+    if (sys && sys.create) {
+      try { inst = sys.create(ctx); } catch (e) { console.error('create failed', e); }
+    } else if (name === 'rover' && MG.systems.rover && MG.systems.rover.create) {
+      inst = MG.systems.rover.create(ctx);
+    }
+    window.__inst = inst;
+    if (name === 'rover') ctx.rover = inst;
+    // Presets
+    const presets = {
+      'terrain.js': [70, 26, 90, 0, 5, 0],
+      'sky.js': [0, 20, 0, 40, 30, 40],
+      'station.js': [64, 34, 78, 0, 12, 0],
+      'landmarks.js': [-72 + 26, 14, -168 + 26, -72, 0, -168],
+      'tech.js': [-214 + 48, 20, 56 + 48, -214, 8, 56],
+      'rover.js': [8, 4.2, 12, 0, 1.6, 2],
+      'drone.js': [5, 3, 7, 0, 2.2, 0]
+    };
+    let c = (qp.get('cam') || (presets[mod] && presets[mod].join(',')) || '30,20,30,0,4,0').split(',').map(Number);
+    if (!qp.get('cam')) {
+      if (name === 'rover') c = [8, 1.6 + MG.world.heightAt(2, 35.5) + 2.5, 12 + 35.5, 2, MG.world.heightAt(2,35.5)+1.4, 35.5];
+      if (name === 'drone') c = [5, MG.world.heightAt(0,0)+3.2, 7, 0, MG.world.heightAt(0,0)+2.2, 0];
+    }
+    camera.position.set(c[0], c[1], c[2]);
+    camera.lookAt(c[3], c[4], c[5]);
+    const freeze = qp.get('t') ? Number(qp.get('t')) : null;
+    let t = freeze == null ? 0 : freeze;
+    const clock = new THREE.Clock();
+    function frame() {
+      const dt = Math.min(0.05, clock.getDelta());
+      if (freeze == null) t += dt;
+      if (inst && inst.update) { try { inst.update(dt, t); } catch (e) { /* report once */ if (!window.__uerr) { window.__uerr = String(e); console.error(e); } } }
+      // aim shadow camera at focus
+      sun.target.position.set(c[3], c[4], c[5]);
+      sun.position.copy(MG.CONFIG.sunDir).multiplyScalar(160).add(sun.target.position);
+      MG.post.render(dt, t);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    setTimeout(() => {
+      try {
+        const info = renderer.info.render;
+        window.__stage = { mod, tris: info.triangles, calls: info.calls, scannables: ctx.scannables.length, err: window.__uerr || null,
+          pos: inst && inst.group ? inst.group.position.toArray() : null };
+      } catch (e) {}
+    }, 800);
+  };
+  script.onerror = () => { console.error('failed to load module', mod); };
+  document.body.appendChild(script);
+
+  // Orbit controls (drag + wheel) so we can inspect
+  let dragging = false, px = 0, py = 0;
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(new THREE.Vector3(...(qp.get('cam')||'0,5,0').split(',').slice(3).map(Number))));
+  const targetV = new THREE.Vector3();
+  renderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; px = e.clientX; py = e.clientY; });
+  addEventListener('pointerup', () => { dragging = false; });
+  addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = (e.clientX - px) / innerWidth, dy = (e.clientY - py) / innerHeight;
+    px = e.clientX; py = e.clientY;
+    targetV.set(...(qp.get('cam')||'0,5,0').split(',').slice(3).map(Number));
+    const off = camera.position.clone().sub(targetV);
+    sph.setFromVector3(off);
+    sph.theta -= dx * 4; sph.phi = Math.max(0.05, Math.min(Math.PI/2 - 0.02, sph.phi - dy * 3));
+    camera.position.copy(targetV).add(new THREE.Vector3().setFromSpherical(sph));
+    camera.lookAt(targetV);
+  });
+  addEventListener('wheel', (e) => {
+    targetV.set(...(qp.get('cam')||'0,5,0').split(',').slice(3).map(Number));
+    const off = camera.position.clone().sub(targetV);
+    off.multiplyScalar(1 + Math.sign(e.deltaY) * 0.08);
+    camera.position.copy(targetV).add(off);
+    camera.lookAt(targetV);
+  }, { passive: true });
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    MG.post.resize(innerWidth, innerHeight);
+  });
+})();
+</script></body></html>

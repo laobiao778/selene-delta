@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SELENE-Δ 月面前哨</title>
+<meta name="claude:search" content="SELENE-Δ 月面前哨是一款可自由漫游的月球表面探险游戏。玩家驾驶六轮月球探测车月兔七号，在2087年的静海前哨站周围探索研发基地、扫描九个站点、采集数据棱镜、点亮三座中继信标，最后唤醒环形山中的无名方碑。科幻3A质感的月球场景，含雷达地图与全息界面。">
+<meta name="description" content="驾驶月球探测车，在静海前哨自由探索、扫描与唤醒方碑。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="src/base.css">
+<link rel="stylesheet" href="src/hud.css">
+<link rel="stylesheet" href="src/overlays.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+  <div id="hud"></div>
+  <div id="overlays"></div>
+</div>
+<div id="fatal"><div class="box"><strong>SIGNAL LOST</strong><p>游戏渲染器无法初始化。请使用支持 WebGL2 的现代浏览器，并确认网络可以加载 CDN 资源。</p></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
+<script src="src/core.js"></script>
+<script src="src/kit.js"></script>
+<script src="src/world.js"></script>
+<script src="src/data.js"></script>
+<script src="src/post.js"></script>
+<script src="src/terrain.js"></script>
+<script src="src/sky.js"></script>
+<script src="src/station.js"></script>
+<script src="src/landmarks.js"></script>
+<script src="src/tech.js"></script>
+<script src="src/rover.js"></script>
+<script src="src/drone.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/hud.js"></script>
+<script src="src/overlays.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Captures, debug screenshots and trailer render assets (~12 GB)
+shots/
+trailer/
+
+# Local tooling artifacts
+.acl-recovery/
+*.log
+Thumbs.db
+.DS_Store
